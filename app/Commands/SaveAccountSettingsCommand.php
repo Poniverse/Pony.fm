@@ -53,6 +53,8 @@ class SaveAccountSettingsCommand extends CommandBase
      */
     public function execute()
     {
+        // An empty bio arrives as null, which the database doesn't accept.
+        $this->_input['bio'] = $this->_input['bio'] ?? '';
         $this->_input['notifications'] = json_decode($this->_input['notifications'], true);
 
         $rules = [
@@ -100,8 +102,6 @@ class SaveAccountSettingsCommand extends CommandBase
                 $this->_user->avatar_id = $this->_input['avatar_id'];
             } elseif (isset($this->_input['avatar'])) {
                 $this->_user->avatar_id = Image::upload($this->_input['avatar'], $this->_user)->id;
-            } else {
-                $this->_user->avatar_id = null;
             }
         }
 

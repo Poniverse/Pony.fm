@@ -42,6 +42,7 @@ export default function SettingsPage({ accountSlug, settings }: { accountSlug: s
     const [avatar, setAvatar] = React.useState<{ type: 'file'; file: File } | { type: 'gallery'; imageId: number } | null>(null);
     const [notifications, setNotifications] = React.useState(settings.notifications);
     const [errors, setErrors] = React.useState<Record<string, string[]>>({});
+    const [failure, setFailure] = React.useState<string | null>(null);
     const [busy, setBusy] = React.useState(false);
     const [saved, setSaved] = React.useState(false);
 
@@ -49,6 +50,8 @@ export default function SettingsPage({ accountSlug, settings }: { accountSlug: s
         if (busy) return;
         setBusy(true);
         setSaved(false);
+        setErrors({});
+        setFailure(null);
         const data = new FormData();
         data.append('display_name', form.display_name);
         data.append('slug', form.slug);
@@ -66,7 +69,6 @@ export default function SettingsPage({ accountSlug, settings }: { accountSlug: s
 
         api.post('/account/settings/save/' + accountSlug, data)
             .then(() => {
-                setErrors({});
                 setSaved(true);
                 if (form.slug !== accountSlug) {
                     router.visit('/' + form.slug + '/account');
@@ -74,7 +76,14 @@ export default function SettingsPage({ accountSlug, settings }: { accountSlug: s
                     router.reload();
                 }
             })
-            .catch((e) => setErrors(e.response?.data?.errors ?? {}))
+            .catch((e) => {
+                const fieldErrors = e.response?.data?.errors;
+                if (fieldErrors) {
+                    setErrors(fieldErrors);
+                } else {
+                    setFailure('Couldn’t save your settings. Please try again.');
+                }
+            })
             .finally(() => setBusy(false));
     };
 
@@ -126,6 +135,7 @@ export default function SettingsPage({ accountSlug, settings }: { accountSlug: s
             <div className="flex items-center gap-2.5">
                 <Button size="lg" icon={Check} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save settings'}</Button>
                 {saved ? <span className="text-sm text-status-success">Saved!</span> : null}
+                {failure ? <span className="text-sm text-status-danger">{failure}</span> : null}
                 {Object.keys(errors).length ? <span className="text-sm text-status-danger">Some fields need attention.</span> : null}
             </div>
         </div>
