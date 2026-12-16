@@ -105,14 +105,22 @@ class PoniverseLinkTest extends TestCase
             ->call('accounts:link-poniverse', ['file' => $this->file] + $options);
     }
 
-    public function testMatchingByUsernameSavesTheLink()
+    public function testAnUnlinkedUserIsNotMatchedByUsername()
     {
         $user = User::factory()->create(['username' => 'Rarity']);
 
-        $this->assertSame($user->id, $this->logIn(7, 'rarity')->id);
-        $this->assertEquals(7, $this->linkedId($user));
+        $other = $this->logIn(7, 'rarity');
 
-        // So a new username on Poniverse still finds them.
+        $this->assertNotSame($user->id, $other->id);
+        $this->assertNull($this->linkedId($user));
+        $this->assertEquals(7, $this->linkedId($other));
+    }
+
+    public function testALinkedUserIsFoundAfterTheirUsernameChanges()
+    {
+        $user = User::factory()->create(['username' => 'rarity']);
+        $this->link($user, 7);
+
         $this->assertSame($user->id, $this->logIn(7, 'sweetiebelle')->id);
         $this->assertSame(1, DB::table('oauth2_tokens')->count());
     }

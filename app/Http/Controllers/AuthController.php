@@ -106,13 +106,11 @@ class AuthController extends Controller
             return $this->loginRedirect(User::find($token->user_id));
         }
 
-        $user = User::findOrCreateForPoniverse($poniverseId, $username, $displayName, $email);
+        $user = User::createForPoniverse($poniverseId, $username, $displayName, $email);
 
-        if ($user->wasRecentlyCreated) {
-            // Subscribe the user to default email notifications
-            foreach (Activity::DEFAULT_EMAIL_TYPES as $activityType) {
-                $user->emailSubscriptions()->create(['activity_type' => $activityType]);
-            }
+        // Subscribe the user to default email notifications
+        foreach (Activity::DEFAULT_EMAIL_TYPES as $activityType) {
+            $user->emailSubscriptions()->create(['activity_type' => $activityType]);
         }
 
         return $this->loginRedirect($user);
