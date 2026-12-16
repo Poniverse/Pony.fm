@@ -44,6 +44,10 @@ queue-up:
 app:
     docker compose --profile app up -d --build
 
+# Run the test suite, e.g. `just test --filter=ApiTest` (needs `just up` for elasticsearch)
+test *args:
+    PATH="$PWD/docker/bin:$PATH" php vendor/bin/phpunit {{args}}
+
 # Pass-through to artisan, e.g. `just artisan migrate`
 artisan *args:
     PATH="$PWD/docker/bin:$PATH" php artisan {{args}}

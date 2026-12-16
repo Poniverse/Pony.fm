@@ -6,7 +6,7 @@
  * tag writers (metaflac/vorbiscomment/AtomicParsley) actually execute.
  *
  * Skipped unless PONYFM_SMOKE_FILE points at an audio file:
- *   PATH="$PWD/docker/bin:$PATH" PONYFM_SMOKE_FILE=/path/to/song.flac \
+ *   PATH="$PWD/docker/bin:$PATH" PONYFM_SMOKE_FILE="$PWD/tests/fixtures/ponyfm-test.flac" \
  *     php artisan test --filter=RealUploadSmokeTest
  */
 

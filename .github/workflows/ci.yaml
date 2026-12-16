@@ -5,13 +5,108 @@ on:
     branches:
       - 'master'
       - 'upgrade'
+  pull_request:
+
+permissions:
+  contents: read
 
 jobs:
-  docker:
+  # Runs the suite inside the production image, so it covers the same PHP,
+  # ffmpeg and tag writers that get deployed.
+  test:
+    runs-on: ubuntu-latest
+    services:
+      elasticsearch:
+        # Same version as docker-compose.yaml.
+        image: docker.elastic.co/elasticsearch/elasticsearch:7.12.0
+        env:
+          discovery.type: single-node
+          ES_JAVA_OPTS: -Xms512m -Xmx512m
+        ports:
+          - 9200:9200
+        options: >-
+          --health-cmd "curl -fs localhost:9200/_cluster/health"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: ponyfm:test
+          cache-from: |
+            type=gha
+            type=registry,ref=ghcr.io/poniverse/pony.fm:master
+          cache-to: type=gha,mode=max
+
+      # The image ships with Laravel's caches baked in. They have to go, or
+      # the settings in phpunit.xml are ignored.
+      - name: Run tests
+        run: |
+          docker run --rm --network host --user www-data --entrypoint sh \
+            -e ELASTICSEARCH_HOST=localhost \
+            -e PONYFM_SMOKE_FILE=/app/tests/fixtures/ponyfm-test.flac \
+            ponyfm:test -c '
+              php artisan config:clear &&
+              php artisan route:clear &&
+              php artisan event:clear &&
+              php vendor/bin/phpunit'
+
+  typecheck:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm run typecheck
+
+  # Only warns: a newly published advisory shouldn't block unrelated work.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Composer audit
+        run: composer audit --locked || echo "::warning title=composer audit::Problems found, see the log for this step."
+
+      - name: pnpm audit
+        run: pnpm audit || echo "::warning title=pnpm audit::Problems found, see the log for this step."
+
+  docker:
+    needs: [test, typecheck]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
 
       - name: Prepare
         id: prep
@@ -23,15 +118,11 @@ jobs:
             VERSION=${GITHUB_REF#refs/tags/}
           elif [[ $GITHUB_REF == refs/heads/* ]]; then
             VERSION=$(echo ${GITHUB_REF#refs/heads/} | sed -r 's#/+#-#g')
-          elif [[ $GITHUB_REF == refs/pull/* ]]; then
-            VERSION=pr-${{ github.event.number }}
           fi
           TAGS="${DOCKER_IMAGE}:${VERSION}"
           SSR_TAGS="${SSR_IMAGE}:${VERSION}"
-          if [ "${{ github.event_name }}" = "push" ]; then
-            TAGS="$TAGS,${DOCKER_IMAGE}:sha-${GITHUB_SHA::8}"
-            SSR_TAGS="$SSR_TAGS,${SSR_IMAGE}:sha-${GITHUB_SHA::8}"
-          fi
+          TAGS="$TAGS,${DOCKER_IMAGE}:sha-${GITHUB_SHA::8}"
+          SSR_TAGS="$SSR_TAGS,${SSR_IMAGE}:sha-${GITHUB_SHA::8}"
           if [ "$VERSION" = "master" ]; then
             SSR_TAGS="$SSR_TAGS,${SSR_IMAGE}:latest"
           fi
@@ -41,7 +132,7 @@ jobs:
           echo "created=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v1
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v4
@@ -54,9 +145,11 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.prep.outputs.tags }}
-          cache-from: type=registry,ref=ghcr.io/poniverse/pony.fm:master
+          cache-from: |
+            type=gha
+            type=registry,ref=ghcr.io/poniverse/pony.fm:master
           cache-to: type=inline
           labels: |
             org.opencontainers.image.source=${{ github.event.repository.html_url }}
@@ -70,9 +163,11 @@ jobs:
         with:
           context: .
           target: ssr
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.prep.outputs.ssr_tags }}
-          cache-from: type=registry,ref=ghcr.io/poniverse/pony.fm:master
+          cache-from: |
+            type=gha
+            type=registry,ref=ghcr.io/poniverse/pony.fm:master
           cache-to: type=inline
           labels: |
             org.opencontainers.image.source=${{ github.event.repository.html_url }}
