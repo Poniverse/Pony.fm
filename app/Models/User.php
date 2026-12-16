@@ -279,12 +279,11 @@ class User extends Model implements AuthenticatableContract, CanResetPasswordCon
     }
 
     /**
-     * Finds the user for a Poniverse account that isn't linked to one yet, or
-     * creates them, and links the two.
+     * Creates a user for a Poniverse account that isn't linked to one yet, and
+     * links the two.
      *
-     * Usernames can change on Poniverse, so they're only used to find users
-     * from before accounts were linked. Someone who is already linked belongs
-     * to a different Poniverse account, whatever their username is.
+     * An existing user with the same username is never used instead, as
+     * usernames can change on Poniverse.
      *
      * @param int $poniverseId
      * @param string $username
@@ -292,20 +291,13 @@ class User extends Model implements AuthenticatableContract, CanResetPasswordCon
      * @param string|null $email
      * @return User
      */
-    public static function findOrCreateForPoniverse(
+    public static function createForPoniverse(
         int $poniverseId,
         string $username,
         string $displayName,
         ?string $email = null
     ) {
-        $user = static::whereNotLinkedToPoniverse()
-            ->where(DB::raw('LOWER(username)'), Str::lower($username))
-            ->where('is_archived', false)
-            ->orderByRaw('(disabled_at IS NOT NULL)')
-            ->orderBy('id')
-            ->first();
-
-        $user ??= static::createWithUniqueSlug($username, $displayName, $email);
+        $user = static::createWithUniqueSlug($username, $displayName, $email);
 
         DB::table('oauth2_tokens')->insert(static::poniverseLink($user->id, $poniverseId));
 
