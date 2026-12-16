@@ -21,9 +21,11 @@
 namespace Tests;
 
 use App\Http\Controllers\AuthController;
+use App\Jobs\UpdateSearchIndexForEntity;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use League\OAuth2\Client\Provider\GenericProvider;
 use League\OAuth2\Client\Provider\GenericResourceOwner;
@@ -35,6 +37,13 @@ class PoniverseLinkTest extends TestCase
     use RefreshDatabase;
 
     private $file;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Bus::fake([UpdateSearchIndexForEntity::class]);
+    }
 
     protected function tearDown(): void
     {
@@ -105,7 +114,7 @@ class PoniverseLinkTest extends TestCase
 
         // So a new username on Poniverse still finds them.
         $this->assertSame($user->id, $this->logIn(7, 'sweetiebelle')->id);
-        $this->assertDatabaseCount('oauth2_tokens', 1);
+        $this->assertSame(1, DB::table('oauth2_tokens')->count());
     }
 
     public function testALinkedUserIsNotMatchedByUsername()
@@ -141,7 +150,7 @@ class PoniverseLinkTest extends TestCase
 
         // Running it again changes nothing.
         $this->assertSame(0, $this->runCommand("7\trarity\n", ['--save' => true]));
-        $this->assertDatabaseCount('oauth2_tokens', 1);
+        $this->assertSame(1, DB::table('oauth2_tokens')->count());
     }
 
     public function testTheCommandSkipsUsersItCannotBeSureAbout()
@@ -158,7 +167,7 @@ class PoniverseLinkTest extends TestCase
 
         $this->runCommand("7\trarity\n8\tapplejack\n9\tarchived\n10\t12345\n", ['--save' => true]);
 
-        $this->assertDatabaseCount('oauth2_tokens', 2);
+        $this->assertSame(2, DB::table('oauth2_tokens')->count());
         $this->assertEquals(10, $this->linkedId($numeric));
     }
 
@@ -170,6 +179,6 @@ class PoniverseLinkTest extends TestCase
             $this->assertSame(1, $this->runCommand($accounts, ['--save' => true]));
         }
 
-        $this->assertDatabaseCount('oauth2_tokens', 0);
+        $this->assertSame(0, DB::table('oauth2_tokens')->count());
     }
 }
