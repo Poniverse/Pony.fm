@@ -35,11 +35,6 @@ return [
             'root' => storage_path('app'),
         ],
 
-        'testing' => [
-            'driver' => 'local',
-            'root'   => storage_path('app').'/test-files',
-        ],
-
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

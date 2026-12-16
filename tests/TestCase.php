@@ -5,7 +5,6 @@ namespace Tests;
 use App\Models\User;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Bus;
-use Illuminate\Support\Facades\Http;
 use Laravel\BrowserKitTesting\TestCase as BaseTestCase;
 use Storage;
 
@@ -42,8 +41,6 @@ class TestCase extends BaseTestCase
      */
     protected $user = null;
 
-    protected static $initializedFiles = false;
-
     /**
      * Creates the application.
      *
@@ -55,55 +52,7 @@ class TestCase extends BaseTestCase
 
         $app->make(Kernel::class)->bootstrap();
 
-        $this->getTestFiles();
-
         return $app;
-    }
-
-    public function getTestFiles()
-    {
-        // Ensure we have the Pony.fm test files
-        if (! static::$initializedFiles) {
-            Storage::disk('local')->makeDirectory('test-files');
-            $storage = Storage::disk('testing');
-
-            // To add new test files, upload them to poniverse.net/files
-            // and add them here with their last-modified date as a Unix
-            // timestamp.
-            $files = [
-                'ponyfm-test.flac' => 1450965707,
-                'ponyfm-transparent-cover-art.png' => 1451211579,
-            ];
-
-            foreach ($files as $filename => $lastModifiedTimestamp) {
-                if (! $storage->has($filename) ||
-                    $storage->lastModified($filename) < $lastModifiedTimestamp
-                ) {
-                    echo "Downloading test file: {$filename}...".PHP_EOL;
-
-                    $testFileUrl = "https://poniverse.net/files/ponyfm-test-files/{$filename}";
-                    $response = Http::get($testFileUrl);
-
-                    if ($response->status() === 200) {
-                        $storage->put(
-                            $filename,
-                            $response->body()
-                        );
-                    } else {
-                        $this->fail("A necessary test file was unavailable: {$testFileUrl}");
-                    }
-                }
-            }
-
-            // Delete any unnecessary test files
-            foreach ($storage->allFiles() as $filename) {
-                if (! isset($files[$filename])) {
-                    $storage->delete($filename);
-                }
-            }
-
-            static::$initializedFiles = true;
-        }
     }
 
     protected function tearDown(): void
@@ -113,7 +62,8 @@ class TestCase extends BaseTestCase
     }
 
     /**
-     * Returns an object for testing file uploads using the given test file.
+     * Returns an object for testing file uploads using the given file from
+     * tests/fixtures.
      * In a test, to "attach" a file to the `track` field, call the following:.
      *
      *      $this->call('POST', '/api/v1/tracks', [], [], ['track' => $file]);
@@ -127,7 +77,8 @@ class TestCase extends BaseTestCase
     public function getTestFileForUpload($filename)
     {
         Storage::disk('local')->makeDirectory('testing-datastore/tmp');
-        Storage::disk('local')->copy("test-files/{$filename}", "testing-datastore/tmp/{$filename}");
+        // Uploads get moved, so hand over a copy and leave the fixture alone.
+        copy(base_path("tests/fixtures/{$filename}"), storage_path("app/testing-datastore/tmp/{$filename}"));
 
         return new \Illuminate\Http\UploadedFile(storage_path("app/testing-datastore/tmp/{$filename}"), $filename, null, null, true);
     }

@@ -68,6 +68,21 @@ them, just run `php -S 127.0.0.1:8000 -t public server.php` directly instead
 of `composer serve` (note: `php artisan serve` can't raise the upload size
 limits, which is why the composer script exists).
 
+## Tests
+
+With the compose dependencies running (some tests need Elasticsearch):
+
+```sh
+just test                    # or: PATH="$PWD/docker/bin:$PATH" php vendor/bin/phpunit
+```
+
+Tests use an in-memory SQLite database, so PHP needs the `pdo_sqlite`
+extension. Sample uploads live in `tests/fixtures/`.
+
+`RealUploadSmokeTest` runs a real encode and is skipped unless
+`PONYFM_SMOKE_FILE` points at an audio file. CI always runs it, inside the
+production image.
+
 ## Queues
 
 `.env.example` sets `QUEUE_CONNECTION=sync`, so transcoding/indexing jobs run
