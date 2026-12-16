@@ -148,7 +148,7 @@ class ArtistsController extends Controller
                 'playlist.user',
                 'playlist.tracks',
                 'playlist.tracks.cover',
-                'track' => fn ($query) => $query->userDetails(),
+                'track' => fn ($query) => $query->visibleTo($request->user())->userDetails(),
                 'album' => fn ($query) => $query->userDetails(),
                 'playlist' => fn ($query) => $query->userDetails(),
             ])->get();
@@ -161,7 +161,7 @@ class ArtistsController extends Controller
                 $tracks[] = Track::mapPublicTrackSummary($fav->track);
             } elseif ($fav->type == Album::class && $fav->album) {
                 $albums[] = Album::mapPublicAlbumSummary($fav->album);
-            } elseif ($fav->type == Playlist::class && $fav->playlist) {
+            } elseif ($fav->type == Playlist::class && $fav->playlist && $fav->playlist->canView($request->user())) {
                 $playlists[] = Playlist::mapPublicPlaylistSummary($fav->playlist);
             }
         }

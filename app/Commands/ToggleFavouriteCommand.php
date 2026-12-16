@@ -20,13 +20,10 @@
 
 namespace App\Commands;
 
-use App\Contracts\Favouritable;
 use App\Facades\Notification;
-use App\Models\Album;
+use App\Library\ResourceFinder;
 use App\Models\Favourite;
-use App\Models\Playlist;
 use App\Models\ResourceUser;
-use App\Models\Track;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
@@ -48,21 +45,21 @@ class ToggleFavouriteCommand extends CommandBase
     {
         $user = Auth::user();
 
-        return $user != null;
+        if ($user == null || ! in_array($this->_resourceType, ['track', 'album', 'playlist'], true)
+            || filter_var($this->_resourceId, FILTER_VALIDATE_INT) === false) {
+            return false;
+        }
+
+        // Something that has since been hidden can still be unfavourited.
+        return $this->existingFavourite() !== null
+            || ResourceFinder::findVisible($this->_resourceType, $this->_resourceId, $user) !== null;
     }
 
-    private function getEntityBeingFavourited():Favouritable
+    private function existingFavourite(): ?Favourite
     {
-        switch ($this->_resourceType) {
-            case 'track':
-                return Track::find($this->_resourceId);
-            case 'album':
-                return Album::find($this->_resourceId);
-            case 'playlist':
-                return Playlist::find($this->_resourceId);
-            default:
-                throw new \InvalidArgumentException('Unknown resource type given!');
-        }
+        return Favourite::where($this->_resourceType.'_id', (int) $this->_resourceId)
+            ->whereUserId(Auth::user()->id)
+            ->first();
     }
 
     /**
@@ -72,7 +69,7 @@ class ToggleFavouriteCommand extends CommandBase
     public function execute()
     {
         $typeId = $this->_resourceType.'_id';
-        $existing = Favourite::where($typeId, '=', $this->_resourceId)->whereUserId(Auth::user()->id)->first();
+        $existing = $this->existingFavourite();
         $isFavourited = false;
 
         if ($existing) {
@@ -84,7 +81,10 @@ class ToggleFavouriteCommand extends CommandBase
             $fav->save();
             $isFavourited = true;
 
-            Notification::newFavourite($this->getEntityBeingFavourited(), $fav->user);
+            Notification::newFavourite(
+                ResourceFinder::findVisible($this->_resourceType, $this->_resourceId, $fav->user),
+                $fav->user
+            );
         }
 
         $resourceUser = ResourceUser::get(Auth::user()->id, $this->_resourceType, $this->_resourceId);
@@ -104,7 +104,7 @@ class ToggleFavouriteCommand extends CommandBase
                     FROM
                         favourites
                     WHERE '.
-                    $typeId.' = '.$this->_resourceId.')'),
+                    $typeId.' = '.(int) $this->_resourceId.')'),
         ]);
 
         return CommandResponse::succeed(['is_favourited' => $isFavourited]);

@@ -38,7 +38,7 @@ use Illuminate\Support\Facades\Response;
 
 class ArtistsController extends ApiControllerBase
 {
-    public function getFavourites($slug)
+    public function getFavourites(Request $request, $slug)
     {
         $user = User::where('slug', $slug)->whereNull('disabled_at')->first();
         if (! $user) {
@@ -57,8 +57,8 @@ class ArtistsController extends ApiControllerBase
             'album.cover',
             'album.user',
             'album.user.avatar',
-            'track' => function ($query) {
-                $query->userDetails();
+            'track' => function ($query) use ($request) {
+                $query->visibleTo($request->user())->userDetails();
             },
             'album' => function ($query) {
                 $query->userDetails();

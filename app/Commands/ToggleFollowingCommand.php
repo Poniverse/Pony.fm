@@ -21,6 +21,7 @@
 namespace App\Commands;
 
 use App\Facades\Notification;
+use App\Library\ResourceFinder;
 use App\Models\Follower;
 use App\Models\ResourceUser;
 use Illuminate\Support\Facades\Auth;
@@ -43,7 +44,8 @@ class ToggleFollowingCommand extends CommandBase
     {
         $user = Auth::user();
 
-        return $user != null;
+        return $user != null && $this->_resourceType === 'artist'
+            && ResourceFinder::findVisible($this->_resourceType, $this->_resourceId, $user) !== null;
     }
 
     /**

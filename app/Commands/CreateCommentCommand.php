@@ -21,16 +21,20 @@
 namespace App\Commands;
 
 use App\Facades\Notification;
-use App\Models\Album;
+use App\Library\ResourceFinder;
 use App\Models\Comment;
-use App\Models\Playlist;
-use App\Models\Track;
-use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
 
 class CreateCommentCommand extends CommandBase
 {
+    const COLUMNS = [
+        'track' => 'track_id',
+        'album' => 'album_id',
+        'playlist' => 'playlist_id',
+        'user' => 'profile_id',
+    ];
+
     private $_input;
     private $_id;
     private $_type;
@@ -47,9 +51,10 @@ class CreateCommentCommand extends CommandBase
      */
     public function authorize()
     {
-        $user = \Auth::user();
+        $user = Auth::user();
 
-        return $user != null;
+        return $user != null && isset(self::COLUMNS[$this->_type])
+            && ResourceFinder::findVisible($this->_type, $this->_id, $user) !== null;
     }
 
     /**
@@ -60,10 +65,6 @@ class CreateCommentCommand extends CommandBase
     {
         $rules = [
             'content' => 'required',
-            'track_id' => 'exists:tracks,id',
-            'albums_id' => 'exists:albums,id',
-            'playlist_id' => 'exists:playlists,id',
-            'profile_id' => 'exists:users,id',
         ];
 
         $validator = Validator::make($this->_input, $rules);
@@ -76,40 +77,12 @@ class CreateCommentCommand extends CommandBase
         $comment->user_id = Auth::user()->id;
         $comment->content = $this->_input['content'];
 
-        if ($this->_type == 'track') {
-            $column = 'track_id';
-        } else {
-            if ($this->_type == 'user') {
-                $column = 'profile_id';
-            } else {
-                if ($this->_type == 'album') {
-                    $column = 'album_id';
-                } else {
-                    if ($this->_type == 'playlist') {
-                        $column = 'playlist_id';
-                    } else {
-                        abort(500);
-                    }
-                }
-            }
-        }
-
+        $column = self::COLUMNS[$this->_type];
         $comment->$column = $this->_id;
         $comment->save();
 
-        // Recount the track's comments, if this is a track comment
-        if ($this->_type === 'track') {
-            $entity = Track::find($this->_id);
-        } elseif ($this->_type === 'album') {
-            $entity = Album::find($this->_id);
-        } elseif ($this->_type === 'playlist') {
-            $entity = Playlist::find($this->_id);
-        } elseif ($this->_type === 'user') {
-            $entity = User::find($this->_id);
-        } else {
-            abort(400, 'This comment is being added to an invalid entity!');
-        }
-
+        // Recount the comments on whatever was commented on
+        $entity = ResourceFinder::findVisible($this->_type, $this->_id, Auth::user());
         $entity->comment_count = Comment::where($column, $this->_id)->count();
         $entity->save();
 
