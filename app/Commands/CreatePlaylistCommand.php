@@ -70,7 +70,9 @@ class CreatePlaylistCommand extends CommandBase
 
         $playlist->save();
 
-        Notification::publishedNewPlaylist($playlist);
+        if ($playlist->is_public) {
+            Notification::publishedNewPlaylist($playlist);
+        }
 
         if ($this->_input['is_pinned'] == 'true') {
             $playlist->pin(Auth::user()->id);

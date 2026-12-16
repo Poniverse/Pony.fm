@@ -107,8 +107,8 @@ class PlaylistsController extends ApiControllerBase
             'tracks.genre',
             'tracks.cover',
             'tracks.album',
-            'tracks' => function ($query) {
-                $query->userDetails();
+            'tracks' => function ($query) use ($request) {
+                $query->visibleTo($request->user())->userDetails();
             },
             'tracks.trackFiles',
             'comments',
@@ -131,7 +131,10 @@ class PlaylistsController extends ApiControllerBase
         // Validation
         try {
             /** @var $playlist Playlist */
-            $playlist = Playlist::with('tracks.trackFiles')->findOrFail($id);
+            $playlist = Playlist::with([
+                'tracks' => fn ($query) => $query->visibleTo($request->user()),
+                'tracks.trackFiles',
+            ])->findOrFail($id);
         } catch (ModelNotFoundException $e) {
             return $this->notFound('Playlist not found!');
         }

@@ -23,7 +23,6 @@ namespace App\Commands;
 use App\Models\Playlist;
 use App\Models\Track;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
 class AddTrackToPlaylistCommand extends CommandBase
@@ -47,7 +46,8 @@ class AddTrackToPlaylistCommand extends CommandBase
     {
         $user = Auth::user();
 
-        return $user != null && $this->_playlist && $this->_track && $this->_playlist->user_id == $user->id;
+        return $user != null && $this->_playlist && $this->_track && $this->_playlist->user_id == $user->id
+            && $this->_track->canView($user);
     }
 
     /**
@@ -66,13 +66,7 @@ class AddTrackToPlaylistCommand extends CommandBase
             return CommandResponse::fail($validator);
         }
 
-        $songIndex = $this->_playlist->trackCount() + 1;
-        $this->_playlist->tracks()->attach($this->_track, ['position' => $songIndex]);
-        $this->_playlist->touch();
-
-        Playlist::where('id', $this->_playlist->id)->update([
-            'track_count' => DB::raw('(SELECT COUNT(id) FROM playlist_track WHERE playlist_id = '.$this->_playlist->id.')'),
-        ]);
+        $this->_playlist->addTrack($this->_track);
 
         return CommandResponse::succeed(['message' => 'Track added!']);
     }

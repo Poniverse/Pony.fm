@@ -79,7 +79,7 @@ class PlaylistsController extends Controller
     public function getPlaylist(Request $request, $id, $slug)
     {
         $playlist = Playlist::with([
-            'tracks' => fn ($query) => $query->userDetails(),
+            'tracks' => fn ($query) => $query->visibleTo($request->user())->userDetails(),
             'tracks.user',
             'tracks.genre',
             'tracks.cover',
@@ -125,7 +125,12 @@ class PlaylistsController extends Controller
 
     public function getDownload(Request $request, $id, $extension)
     {
-        $playlist = Playlist::with('tracks', 'tracks.trackFiles', 'user', 'tracks.album')->find($id);
+        $playlist = Playlist::with([
+            'tracks' => fn ($query) => $query->visibleTo($request->user()),
+            'tracks.trackFiles',
+            'tracks.album',
+            'user',
+        ])->find($id);
         if (! $playlist || ! $playlist->canView($request->user())) {
             abort(404);
         }
