@@ -21,6 +21,7 @@
 
 namespace App\Traits;
 
+use App\Exceptions\TrackFileNotFoundException;
 use App\Jobs\EncodeTrackFile;
 use App\Models\Track;
 use App\Models\TrackFile;

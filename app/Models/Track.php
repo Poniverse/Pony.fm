@@ -359,6 +359,28 @@ class Track extends Model implements Searchable, Commentable, Favouritable
     }
 
     /**
+     * Limits the query scope to tracks the given user can view. This is the
+     * query equivalent of canView().
+     *
+     * @param $query
+     * @param User|null $user
+     */
+    public function scopeVisibleTo($query, ?User $user)
+    {
+        if ($user?->hasRole('admin')) {
+            return;
+        }
+
+        $query->where(function ($query) use ($user) {
+            $query->whereNotNull('tracks.published_at');
+
+            if ($user) {
+                $query->orWhere('tracks.user_id', $user->id);
+            }
+        });
+    }
+
+    /**
      * Limits the query scope to listed tracks.
      *
      * @param $query

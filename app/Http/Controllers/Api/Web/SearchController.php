@@ -30,7 +30,7 @@ class SearchController extends ApiControllerBase
 {
     public function getSearch(Request $request, Search $search)
     {
-        $results = $search->searchAllContent($request->query('query'));
+        $results = $search->searchAllContent($request->string('query')->toString());
 
         return response()->json([
             'results' => $results,

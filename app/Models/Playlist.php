@@ -258,6 +258,33 @@ class Playlist extends Model implements Searchable, Commentable, Favouritable
         return $this->tracks(false)->count();
     }
 
+    public function addTrack(Track $track): void
+    {
+        $lastPosition = (int) $this->tracks(false)->max('playlist_track.position');
+        $this->tracks()->attach($track, ['position' => $lastPosition + 1]);
+        $this->tracksChanged();
+    }
+
+    public function removeTrack(Track $track): void
+    {
+        $this->tracks()->detach($track);
+        $this->tracksChanged();
+    }
+
+    /**
+     * Brings the track count and the search index in line with the tracks that
+     * are in the playlist now.
+     */
+    private function tracksChanged(): void
+    {
+        static::whereId($this->id)->update([
+            'track_count' => DB::raw('(SELECT COUNT(id) FROM playlist_track WHERE playlist_id = '.(int) $this->id.')'),
+        ]);
+        $this->refresh();
+        $this->unsetRelation('tracks');
+        $this->updateElasticsearchEntry();
+    }
+
     public function trackFiles()
     {
         $trackIds = $this->tracks->pluck('id');
@@ -326,11 +353,9 @@ class Playlist extends Model implements Searchable, Commentable, Favouritable
 
     public function getCoverUrl($type = Image::NORMAL)
     {
-        if ($this->tracks->count() == 0) {
-            return $this->user->getAvatarUrl($type);
-        }
+        $track = $this->tracks->first(fn (Track $track) => $track->isPublished());
 
-        return $this->tracks[0]->getCoverUrl($type);
+        return $track ? $track->getCoverUrl($type) : $this->user->getAvatarUrl($type);
     }
 
     public function pin($userId)
@@ -365,7 +390,7 @@ class Playlist extends Model implements Searchable, Commentable, Favouritable
         return [
             'title'     => $this->title,
             'curator'   => $this->user->display_name,
-            'tracks'    => $this->tracks->pluck('title'),
+            'tracks'    => $this->tracks->filter(fn (Track $track) => $track->isPublished())->pluck('title')->values(),
         ];
     }
 
