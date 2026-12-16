@@ -22,6 +22,7 @@ namespace App\Http\Controllers\Api\Web;
 
 use App\Commands\CreateCommentCommand;
 use App\Http\Controllers\ApiControllerBase;
+use App\Library\ResourceFinder;
 use App\Models\Comment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
@@ -34,26 +35,12 @@ class CommentsController extends ApiControllerBase
         return $this->execute(new CreateCommentCommand($type, $id, $request->all()));
     }
 
-    public function getIndex($type, $id)
+    public function getIndex(Request $request, $type, $id)
     {
-        $column = '';
+        $column = CreateCommentCommand::COLUMNS[$type] ?? null;
 
-        if ($type == 'track') {
-            $column = 'track_id';
-        } else {
-            if ($type == 'user') {
-                $column = 'profile_id';
-            } else {
-                if ($type == 'album') {
-                    $column = 'album_id';
-                } else {
-                    if ($type == 'playlist') {
-                        $column = 'playlist_id';
-                    } else {
-                        abort(500);
-                    }
-                }
-            }
+        if ($column === null || ! ResourceFinder::findVisible($type, $id, $request->user())) {
+            abort(404);
         }
 
         $query = Comment::where($column, '=', $id)->orderByDesc('created_at')->with('user');

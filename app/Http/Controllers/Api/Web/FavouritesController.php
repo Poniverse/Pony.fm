@@ -95,7 +95,7 @@ class FavouritesController extends ApiControllerBase
         return response()->json(['albums' => $albums], 200);
     }
 
-    public function getPlaylist(Request $request)
+    public function getPlaylists(Request $request)
     {
         $query = Favourite
             ::whereUserId($request->user()->id)
@@ -113,7 +113,8 @@ class FavouritesController extends ApiControllerBase
         $playlists = [];
 
         foreach ($query->get() as $fav) {
-            if ($fav->playlist == null) { // deleted playlist
+            // deleted, or made private since
+            if ($fav->playlist == null || ! $fav->playlist->canView($request->user())) {
                 continue;
             }
 
