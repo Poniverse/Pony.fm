@@ -106,23 +106,9 @@ class AuthController extends Controller
             return $this->loginRedirect(User::find($token->user_id));
         }
 
-        // Check by login name to see if they already have an account
-        $user = User::findOrCreate($username, $displayName, $email);
+        $user = User::findOrCreateForPoniverse($poniverseId, $username, $displayName, $email);
 
         if ($user->wasRecentlyCreated) {
-            // Record the Poniverse account link. Poniverse is used purely as
-            // an identity provider, so no tokens are kept around - the row
-            // exists only to map the Poniverse account ID to the local user.
-            DB::table('oauth2_tokens')->insert([
-                'user_id' => $user->id,
-                'external_user_id' => $poniverseId,
-                'service' => 'poniverse',
-                'type' => 'Bearer',
-                'access_token' => '',
-                'refresh_token' => '',
-                'expires' => now(),
-            ]);
-
             // Subscribe the user to default email notifications
             foreach (Activity::DEFAULT_EMAIL_TYPES as $activityType) {
                 $user->emailSubscriptions()->create(['activity_type' => $activityType]);

@@ -180,6 +180,21 @@ class User extends Model implements AuthenticatableContract, CanResetPasswordCon
     }
 
     /**
+     * Filters the list of users to those without a linked Poniverse account.
+     *
+     * @param $query
+     * @return mixed
+     */
+    public function scopeWhereNotLinkedToPoniverse($query)
+    {
+        return $query->whereNotExists(function ($query) {
+            $query->from('oauth2_tokens')
+                ->whereColumn('oauth2_tokens.user_id', 'users.id')
+                ->where('oauth2_tokens.service', 'poniverse');
+        });
+    }
+
+    /**
      * Gets this user's OAuth access token record.
      *
      * @return AccessToken|null
@@ -260,23 +275,84 @@ class User extends Model implements AuthenticatableContract, CanResetPasswordCon
         }
         $user = $user->first();
 
-        if (null !== $user) {
-            return $user;
-        } else {
-            $user = new self;
+        return $user ?? static::createWithUniqueSlug($username, $displayName, $email, $createArchivedUser);
+    }
 
-            $user->username = $username;
-            $user->display_name = $displayName;
-            $user->slug = self::getUniqueSlugForName($displayName);
-            $user->email = $email;
-            $user->uses_gravatar = true;
-            $user->is_archived = $createArchivedUser;
-            $user->save();
-            $user = $user->fresh();
-            $user->wasRecentlyCreated = true;
+    /**
+     * Finds the user for a Poniverse account that isn't linked to one yet, or
+     * creates them, and links the two.
+     *
+     * Usernames can change on Poniverse, so they're only used to find users
+     * from before accounts were linked. Someone who is already linked belongs
+     * to a different Poniverse account, whatever their username is.
+     *
+     * @param int $poniverseId
+     * @param string $username
+     * @param string $displayName
+     * @param string|null $email
+     * @return User
+     */
+    public static function findOrCreateForPoniverse(
+        int $poniverseId,
+        string $username,
+        string $displayName,
+        ?string $email = null
+    ) {
+        $user = static::whereNotLinkedToPoniverse()
+            ->where(DB::raw('LOWER(username)'), Str::lower($username))
+            ->where('is_archived', false)
+            ->orderByRaw('(disabled_at IS NOT NULL)')
+            ->orderBy('id')
+            ->first();
 
-            return $user;
-        }
+        $user ??= static::createWithUniqueSlug($username, $displayName, $email);
+
+        DB::table('oauth2_tokens')->insert(static::poniverseLink($user->id, $poniverseId));
+
+        return $user;
+    }
+
+    /**
+     * The row that links a user to a Poniverse account. Poniverse is used
+     * purely as an identity provider, so no tokens are kept around - the row
+     * exists only to map the Poniverse account ID to the local user.
+     *
+     * @param int $userId
+     * @param int $poniverseId
+     * @return array
+     */
+    public static function poniverseLink(int $userId, int $poniverseId): array
+    {
+        return [
+            'user_id' => $userId,
+            'external_user_id' => $poniverseId,
+            'service' => 'poniverse',
+            'type' => 'Bearer',
+            'access_token' => '',
+            'refresh_token' => '',
+            'expires' => now(),
+        ];
+    }
+
+    private static function createWithUniqueSlug(
+        string $username,
+        string $displayName,
+        ?string $email = null,
+        bool $archived = false
+    ) {
+        $user = new self;
+
+        $user->username = $username;
+        $user->display_name = $displayName;
+        $user->slug = self::getUniqueSlugForName($displayName);
+        $user->email = $email;
+        $user->uses_gravatar = true;
+        $user->is_archived = $archived;
+        $user->save();
+        $user = $user->fresh();
+        $user->wasRecentlyCreated = true;
+
+        return $user;
     }
 
     public function avatar()
