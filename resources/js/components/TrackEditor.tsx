@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 /** Private payload from GET /api/web/tracks/edit/{id}. */
 interface TrackEditData {
     id: number;
+    user_id: number;
     slug: string;
     title: string;
     description: string | null;
@@ -38,6 +39,12 @@ interface TrackEditData {
     username?: string;
 }
 
+/** From GET /api/web/users/{id}/albums. */
+interface OwnAlbum {
+    id: number;
+    title: string;
+}
+
 interface TrackForm {
     title: string;
     description: string;
@@ -50,6 +57,7 @@ interface TrackForm {
     genre_id: string;
     track_type_id: string;
     license_id: number | null;
+    album_id: string;
     show_song_ids: number[];
     username: string;
 }
@@ -58,7 +66,7 @@ const OFFICIAL_SONG_REMIX_TYPE_ID = 2;
 const UNCLASSIFIED_TYPE_ID = 6;
 
 /** Fields rendered inline; anything else the API complains about goes in the bottom list. */
-const KNOWN_ERROR_FIELDS = ['title', 'description', 'lyrics', 'released_at', 'genre_id', 'track_type_id', 'license_id', 'username', 'show_song_ids'];
+const KNOWN_ERROR_FIELDS = ['title', 'description', 'lyrics', 'released_at', 'genre_id', 'track_type_id', 'license_id', 'album_id', 'username', 'show_song_ids'];
 
 const labelClass = 'mb-1.5 block text-2xs font-bold uppercase tracking-caps text-muted-foreground';
 
@@ -78,6 +86,8 @@ export function TrackEditor({ trackId, onSaved, onDeleted }: {
     // undefined = untouched, null = explicitly cleared by the user
     const [cover, setCover] = React.useState<ImageUploadValue | undefined>(undefined);
     const [errors, setErrors] = React.useState<Record<string, string[]>>({});
+    const [failure, setFailure] = React.useState<string | null>(null);
+    const [albums, setAlbums] = React.useState<OwnAlbum[]>([]);
     const [busy, setBusy] = React.useState(false);
     const [confirmingDelete, setConfirmingDelete] = React.useState(false);
     const [deleting, setDeleting] = React.useState(false);
@@ -88,6 +98,7 @@ export function TrackEditor({ trackId, onSaved, onDeleted }: {
         setForm(null);
         setCover(null);
         setErrors({});
+        setFailure(null);
         api.get<TrackEditData>('/tracks/edit/' + trackId)
             .then(({ data }) => {
                 if (!mounted) return;
@@ -108,6 +119,7 @@ export function TrackEditor({ trackId, onSaved, onDeleted }: {
                         ? String(data.track_type_id)
                         : '',
                     license_id: data.license_id,
+                    album_id: data.album_id != null ? String(data.album_id) : '',
                     show_song_ids: (data.show_songs ?? []).map((s) => s.id),
                     username: data.username ?? '',
                 });
@@ -115,6 +127,18 @@ export function TrackEditor({ trackId, onSaved, onDeleted }: {
             .catch(() => { if (mounted) setLoadError('Couldn’t load this track for editing.'); });
         return () => { mounted = false; };
     }, [trackId]);
+
+    // An admin may be editing someone else's track, so list its owner's albums.
+    const ownerId = track?.user_id;
+    React.useEffect(() => {
+        if (ownerId == null) return;
+        let mounted = true;
+        setAlbums([]);
+        api.get<OwnAlbum[]>('/users/' + ownerId + '/albums')
+            .then(({ data }) => { if (mounted) setAlbums(data); })
+            .catch(() => { if (mounted) setFailure('Couldn’t load your albums. You can still save other changes.'); });
+        return () => { mounted = false; };
+    }, [ownerId]);
 
     if (loadError) {
         return <div className="py-[18px] text-sm text-status-danger">{loadError}</div>;
@@ -129,6 +153,14 @@ export function TrackEditor({ trackId, onSaved, onDeleted }: {
 
     const isRemix = Number(form.track_type_id) === OFFICIAL_SONG_REMIX_TYPE_ID;
     const trackTypes = taxonomies.track_types.filter((t) => t.id !== UNCLASSIFIED_TYPE_ID);
+    const albumOptions = [
+        { value: '', label: 'No album' },
+        // Keep the current album selectable even if it isn't in the list.
+        ...(track.album_id != null && !albums.some((a) => a.id === track.album_id)
+            ? [{ value: String(track.album_id), label: 'Current album' }]
+            : []),
+        ...albums.map((a) => ({ value: String(a.id), label: a.title })),
+    ];
     const unknownErrors = Object.entries(errors)
         .filter(([field]) => !KNOWN_ERROR_FIELDS.includes(field))
         .flatMap(([, messages]) => messages);
@@ -145,6 +177,8 @@ export function TrackEditor({ trackId, onSaved, onDeleted }: {
     const save = () => {
         if (busy) return;
         setBusy(true);
+        setErrors({});
+        setFailure(null);
         const fd = new FormData();
         fd.append('title', form.title);
         fd.append('description', form.description);
@@ -157,30 +191,38 @@ export function TrackEditor({ trackId, onSaved, onDeleted }: {
         fd.append('genre_id', form.genre_id);
         fd.append('track_type_id', form.track_type_id);
         fd.append('license_id', form.license_id != null ? String(form.license_id) : '');
-        fd.append('album_id', track.album_id != null ? String(track.album_id) : '');
+        fd.append('album_id', form.album_id);
         if (isRemix) fd.append('show_song_ids', JSON.stringify(form.show_song_ids));
         if (isAdmin) fd.append('username', form.username);
         if (cover?.type === 'file') fd.append('cover', cover.file);
         else if (cover?.type === 'gallery') fd.append('cover_id', String(cover.imageId));
         else if (cover === null && track.cover_url) fd.append('remove_cover', 'true');
         api.post('/tracks/edit/' + trackId, fd)
-            .then(() => {
-                setErrors({});
-                onSaved?.();
+            .then(() => onSaved?.())
+            .catch((e) => {
+                const fieldErrors = e.response?.data?.errors;
+                if (fieldErrors) {
+                    setErrors(fieldErrors);
+                } else {
+                    setFailure('Couldn’t save this track. Please try again.');
+                }
             })
-            .catch((e) => setErrors(e.response?.data?.errors ?? {}))
             .finally(() => setBusy(false));
     };
 
     const destroy = () => {
         if (deleting) return;
         setDeleting(true);
+        setFailure(null);
         api.post('/tracks/delete/' + trackId)
             .then(() => {
                 setConfirmingDelete(false);
                 onDeleted?.();
             })
-            .catch((e) => setErrors(e.response?.data?.errors ?? {}))
+            .catch(() => {
+                setConfirmingDelete(false);
+                setFailure('Couldn’t delete this track. Please try again.');
+            })
             .finally(() => setDeleting(false));
     };
 
@@ -229,6 +271,12 @@ export function TrackEditor({ trackId, onSaved, onDeleted }: {
                         onChange={(e) => setForm({ ...form, track_type_id: e.target.value })} />
                     {errors.track_type_id?.[0] ? <span className="mt-[5px] block text-2xs text-status-danger">{errors.track_type_id[0]}</span> : null}
                 </div>
+            </div>
+
+            <div>
+                <Select label="Album" value={form.album_id} options={albumOptions}
+                    onChange={(e) => setForm({ ...form, album_id: e.target.value })} />
+                {errors.album_id?.[0] ? <span className="mt-[5px] block text-2xs text-status-danger">{errors.album_id[0]}</span> : null}
             </div>
 
             {isRemix ? (
@@ -287,6 +335,8 @@ export function TrackEditor({ trackId, onSaved, onDeleted }: {
                     {unknownErrors.map((message, i) => <li key={i}>{message}</li>)}
                 </ul>
             ) : null}
+
+            {failure ? <div role="alert" className="text-sm text-status-danger">{failure}</div> : null}
 
             <div className="flex items-center gap-2">
                 <Button icon={Check} loading={busy} disabled={busy || !form.title.trim()} onClick={save}>

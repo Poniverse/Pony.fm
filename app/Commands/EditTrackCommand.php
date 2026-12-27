@@ -91,6 +91,15 @@ class EditTrackCommand extends CommandBase
         }
 
         $track = $this->_track;
+
+        $newAlbumId = $this->_input['album_id'] ?? null;
+        if ($newAlbumId !== null && $newAlbumId != $track->album_id) {
+            $newAlbum = Album::find($newAlbumId);
+            if ($newAlbum === null || Gate::denies('edit', $newAlbum)) {
+                return CommandResponse::fail(['album_id' => ['You can\'t add tracks to this album.']]);
+            }
+        }
+
         $track->title = $this->_input['title'];
         $track->released_at = isset($this->_input['released_at']) && $this->_input['released_at'] != '' ? strtotime($this->_input['released_at']) : null;
         $track->description = isset($this->_input['description']) ? $this->_input['description'] : '';
@@ -225,7 +234,8 @@ class EditTrackCommand extends CommandBase
         }
 
         Album::whereId($album->id)->update([
-            'track_count' => DB::table('tracks')->where('album_id', '=', $album->id)->count(),
+            // The track being removed hasn't been saved yet.
+            'track_count' => $album->tracks()->where('id', '!=', $this->_trackId)->count(),
         ]);
     }
 
@@ -233,14 +243,15 @@ class EditTrackCommand extends CommandBase
     {
         $album = Album::whereId($album_id)->first();
 
-        $count = $album->track_count + 1;
-        $track->track_number = $count;
+        $track->track_number = $album->tracks()->where('id', '!=', $track->id)->count() + 1;
         $track->album_id = $album->id;
+        // The file tags must not use the title of the album it came from.
+        $track->unsetRelation('album');
         $track->updateTags();
         $track->save();
 
-        $album->update([
-            'track_count' => DB::table('tracks')->where('album_id', '=', $album->id)->count(),
-        ]);
+        // Saving counts the tracks.
+        $album->unsetRelation('tracks');
+        $album->save();
     }
 }

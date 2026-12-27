@@ -23,12 +23,15 @@ namespace App\Commands;
 use App\Models\Album;
 use App\Models\Image;
 use App\Models\User;
+use App\Traits\ParsesAlbumTrackIds;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 
 class CreateAlbumCommand extends CommandBase
 {
+    use ParsesAlbumTrackIds;
+
     private $_input;
     /**
      * @var User
@@ -57,9 +60,8 @@ class CreateAlbumCommand extends CommandBase
     {
         $rules = [
             'title' => 'required|min:3|max:50',
-            'cover' => 'image|mimes:png|min_width:350|min_height:350',
+            'cover' => 'image|mimes:png,jpeg|min_width:350|min_height:350',
             'cover_id' => 'exists:images,id',
-            'track_ids' => 'exists:tracks,id',
             'user_id'   => 'exists:users,id',
         ];
 
@@ -69,10 +71,15 @@ class CreateAlbumCommand extends CommandBase
             return CommandResponse::fail($validator);
         }
 
+        $trackIds = $this->parseTrackIds($this->_input['track_ids'] ?? null);
+        if ($trackIds === null) {
+            return CommandResponse::fail(['track_ids' => ['Some of these tracks can\'t be added to this album.']]);
+        }
+
         $album = new Album();
         $album->user_id = $this->_albumOwner->id;
         $album->title = $this->_input['title'];
-        $album->description = $this->_input['description'];
+        $album->description = $this->_input['description'] ?? '';
 
         if (isset($this->_input['cover_id'])) {
             $album->cover_id = $this->_input['cover_id'];
@@ -87,7 +94,6 @@ class CreateAlbumCommand extends CommandBase
             }
         }
 
-        $trackIds = explode(',', $this->_input['track_ids']);
         $album->save();
         $album->syncTrackIds($trackIds);
 
