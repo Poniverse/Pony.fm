@@ -23,13 +23,15 @@ namespace App\Commands;
 use App\Models\Album;
 use App\Models\Image;
 use App\Models\User;
+use App\Traits\ParsesAlbumTrackIds;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 
 class EditAlbumCommand extends CommandBase
 {
+    use ParsesAlbumTrackIds;
+
     private $_input;
     /** @var int */
     private $_albumId;
@@ -61,7 +63,7 @@ class EditAlbumCommand extends CommandBase
     {
         $rules = [
             'title' => 'required|min:3|max:50',
-            'cover' => 'image|mimes:png|min_width:350|min_height:350',
+            'cover' => 'image|mimes:png,jpeg|min_width:350|min_height:350',
             'cover_id' => 'exists:images,id',
             'username' => 'exists:users,username',
         ];
@@ -72,16 +74,13 @@ class EditAlbumCommand extends CommandBase
             return CommandResponse::fail($validator);
         }
 
-        $trackIds = explode(',', $this->_input['track_ids']);
-        $trackIdsCount = count($trackIds);
-        $trackDbCount = DB::table('tracks')->whereIn('id', $trackIds)->count();
-
-        if ($trackDbCount != $trackIdsCount) {
-            return CommandResponse::fail('Track IDs invalid');
+        $trackIds = $this->parseTrackIds($this->_input['track_ids'] ?? null, $this->_album);
+        if ($trackIds === null) {
+            return CommandResponse::fail(['track_ids' => ['Some of these tracks can\'t be added to this album.']]);
         }
 
         $this->_album->title = $this->_input['title'];
-        $this->_album->description = $this->_input['description'];
+        $this->_album->description = $this->_input['description'] ?? '';
 
         if (isset($this->_input['cover_id'])) {
             $this->_album->cover_id = $this->_input['cover_id'];
@@ -113,7 +112,6 @@ class EditAlbumCommand extends CommandBase
             }
         }
 
-        $trackIds = explode(',', $this->_input['track_ids']);
         $this->_album->syncTrackIds($trackIds);
         $this->_album->save();
 

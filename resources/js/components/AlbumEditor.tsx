@@ -72,6 +72,7 @@ export function AlbumEditor({ albumId, onSaved, onDeleted }: {
     const [loading, setLoading] = React.useState(!!albumId);
     const [loadError, setLoadError] = React.useState<string | null>(null);
     const [errors, setErrors] = React.useState<Record<string, string[]>>({});
+    const [failure, setFailure] = React.useState<string | null>(null);
     const [busy, setBusy] = React.useState(false);
     const [confirmingDelete, setConfirmingDelete] = React.useState(false);
     const [deleting, setDeleting] = React.useState(false);
@@ -130,6 +131,8 @@ export function AlbumEditor({ albumId, onSaved, onDeleted }: {
     const save = () => {
         if (busy) return;
         setBusy(true);
+        setErrors({});
+        setFailure(null);
         const fd = new FormData();
         fd.append('title', title);
         fd.append('description', description);
@@ -139,23 +142,31 @@ export function AlbumEditor({ albumId, onSaved, onDeleted }: {
         else if (cover === null && coverUrl) fd.append('remove_cover', 'true');
         if (!albumId && userId != null) fd.append('user_id', String(userId));
         api.post(albumId ? '/albums/edit/' + albumId : '/albums/create', fd)
-            .then(() => {
-                setErrors({});
-                onSaved?.();
+            .then(() => onSaved?.())
+            .catch((e) => {
+                const fieldErrors = e.response?.data?.errors;
+                if (fieldErrors) {
+                    setErrors(fieldErrors);
+                } else {
+                    setFailure('Couldn’t save this album. Please try again.');
+                }
             })
-            .catch((e) => setErrors(e.response?.data?.errors ?? {}))
             .finally(() => setBusy(false));
     };
 
     const destroy = () => {
         if (deleting || !albumId) return;
         setDeleting(true);
+        setFailure(null);
         api.post('/albums/delete/' + albumId)
             .then(() => {
                 setConfirmingDelete(false);
                 onDeleted?.();
             })
-            .catch((e) => setErrors(e.response?.data?.errors ?? {}))
+            .catch(() => {
+                setConfirmingDelete(false);
+                setFailure('Couldn’t delete this album. Please try again.');
+            })
             .finally(() => setDeleting(false));
     };
 
@@ -225,6 +236,8 @@ export function AlbumEditor({ albumId, onSaved, onDeleted }: {
                     {unknownErrors.map((message, i) => <li key={i}>{message}</li>)}
                 </ul>
             ) : null}
+
+            {failure ? <div role="alert" className="text-sm text-status-danger">{failure}</div> : null}
 
             <div className="flex items-center gap-2">
                 <Button icon={Check} loading={busy} disabled={busy || !title.trim()} onClick={save}>

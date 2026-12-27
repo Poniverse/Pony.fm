@@ -330,7 +330,7 @@ class Album extends Model implements Searchable, Commentable, Favouritable
 
     public function updateTrackNumbers()
     {
-        $tracks = Track::whereAlbumId($this->id)->get();
+        $tracks = Track::whereAlbumId($this->id)->orderBy('track_number')->get();
         $index = 1;
 
         foreach ($tracks as $track) {
@@ -385,10 +385,12 @@ class Album extends Model implements Searchable, Commentable, Favouritable
             $track = Track::find($trackId);
 
             if ($track->album_id != null && $track->album_id != $this->id) {
-                $albumsToFix[] = $track->album;
+                $albumsToFix[$track->album_id] = $track->album;
             }
 
             $track->album_id = $this->id;
+            // The file tags must not use the title of the album it came from.
+            $track->unsetRelation('album');
             $track->track_number = $index;
             $track->updateTags();
             $track->save();
@@ -408,7 +410,13 @@ class Album extends Model implements Searchable, Commentable, Favouritable
         foreach ($albumsToFix as $album) {
             /** @var $album Album */
             $album->updateTrackNumbers();
+            $album->unsetRelation('tracks');
+            $album->save();
         }
+
+        // Saving counts the tracks, so it needs the new list.
+        $this->unsetRelation('tracks');
+        $this->save();
 
         foreach (Track::$Formats as $name => $format) {
             Cache::forget($this->getCacheKey('filesize'.$name));
